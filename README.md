@@ -311,7 +311,7 @@ There are three ways to get started, from quickest to most thorough:
 **1. Run an example automatically** — copy bundled forms and let an LLM fill one:
 
 ```bash
-# Set OPENAI_API_KEY or ANTHROPIC_API_KEY (or put in .env)
+# Export OPENAI_API_KEY or ANTHROPIC_API_KEY in your shell
 npx markform@latest examples
 ```
 
@@ -589,9 +589,9 @@ markform --help
 
 ## API Key Setup
 
-Set the appropriate environment variable for your provider before running
-`markform fill`. The CLI automatically loads from `.env.local` and `.env` files in the
-current directory.
+Export the appropriate environment variable for your provider before running
+`markform fill`. The CLI uses the environment supplied by its caller and skips project
+`.env` and `.env.local` files. Browser form editing with `markform serve` needs no API key.
 
 Supported providers:
 

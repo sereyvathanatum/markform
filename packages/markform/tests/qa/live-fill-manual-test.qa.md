@@ -18,16 +18,13 @@
    pnpm build
    ```
 
-2. **Set up API keys** in `.env` at the directory where you run the CLI:
+2. **Export the API key** in your shell:
 
    ```bash
-   OPENAI_API_KEY=sk-...
+   export OPENAI_API_KEY=sk-...
    # Or for Anthropic:
-   # ANTHROPIC_API_KEY=sk-ant-...
+   # export ANTHROPIC_API_KEY=sk-ant-...
    ```
-
-   The CLI automatically loads `.env` files from the current working directory.
-   Loading order (highest priority first): shell env vars > `.env.local` > `.env`.
 
 Note: Output files go to `test-output/` which is gitignored.
 Parent directories are created automatically.

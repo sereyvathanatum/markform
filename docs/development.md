@@ -289,11 +289,11 @@ These tests verify the complete form filling pipeline including FillRecord captu
 
 **Workflow:**
 
-1. Set up API keys in `.env`:
+1. Export the API key in your shell:
 
    ```bash
-   OPENAI_API_KEY=sk-...
-   # Or: ANTHROPIC_API_KEY=sk-ant-...
+   export OPENAI_API_KEY=sk-...
+   # Or: export ANTHROPIC_API_KEY=sk-ant-...
    ```
 
 2. Run tests from `tests/qa/live-fill-manual-test.qa.md`:

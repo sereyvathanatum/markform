@@ -34,6 +34,18 @@ $ $CLI --version
 ? 0
 ```
 
+# Test: CLI startup ignores proxy settings in project dotenv files
+
+Invoke the built CLI from a temporary project with invalid proxy settings in
+each dotenv file. Loading either file would make proxy setup fail before startup.
+
+```console
+$ cli="$PWD/$CLI" && tmp=$(mktemp -d) && (trap 'rm -rf "$tmp"' EXIT; cd "$tmp" || exit 1; for file in .env .env.local; do printf 'HTTPS_PROXY=invalid-proxy-url\n' > "$file" && env -u https_proxy -u HTTPS_PROXY -u HTTP_PROXY "$cli" --version && rm "$file" || exit 1; done)
+[..]
+[..]
+? 0
+```
+
 * * *
 
 ## Inspect Command Options
