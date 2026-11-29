@@ -5,10 +5,16 @@ description: Create blank Markform (.form.md) questionnaires that a person answe
 
 # Write a Markform questionnaire
 
-Turn decisions the user needs to make into a batch of 1–20 questions. Use the
-user's wording and language where practical. Put essential context in the field
-label because the editor's **Edit** tab shows labels and controls. Keep each
-question focused on one decision and group related questions when it helps.
+Before carrying out the underlying task, identify ambiguities, decisions the
+user needs to make, and assumptions in your own proposed approach that could
+have meaningful consequences if wrong. Ask as many questions as you need to
+resolve them. Make consequential assumptions explicit in the questions and ask
+the user to confirm or correct them.
+
+Use the user's wording and language where practical. Put essential context in
+the field label because the editor's **Edit** tab shows labels and controls.
+Keep each question focused on one decision and group related questions when it
+helps.
 
 Write a UTF-8 `.form.md` file with the Markdown below as a template. When you
 cannot create a file, give the complete source in a single fenced code block
@@ -69,12 +75,14 @@ markform:
 
 If a local Markform CLI is already available, run
 `markform inspect questionnaire.form.md` to confirm that it parses and contains
-the intended fields. Otherwise, check tag pairing, IDs, question count, and
+the intended fields. Otherwise, check tag pairing, IDs, and
 option lists by inspection.
 
 Tell the user to open the file in their local Markform editor, complete it in the
 **Edit** tab, and click **Save**. Markform saves a completed copy such as
 `questionnaire-filled1.form.md`. The user can paste their answers or share that
-file whenever they are ready. Wait for their reply before using the answers.
+file whenever they are ready. Wait for their answers before carrying out the
+underlying task. If any ambiguity or risky assumption remains, ask follow-up
+questions and wait for clarification before proceeding.
 Keep this handoff manual. The authoring task needs no server, agent integration,
 account credentials, or automatic submission.
