@@ -41,6 +41,19 @@ Error: --interactive cannot be used with --mock
 ? 1
 ```
 
+# Test: live AI and research are disabled with a provider selected
+
+```console
+$ $CLI fill examples/simple/simple.form.md --model openai/gpt-5-mini
+Fatal error: Error: Live AI is disabled in this offline fork. Use --mock or --interactive.
+...
+? 1
+$ $CLI research examples/simple/simple.form.md --model openai/gpt-5-mini
+Fatal error: Error: Web research is disabled in this offline fork.
+...
+? 1
+```
+
 # Test: --interactive conflicts with --model
 
 ```console

@@ -7,7 +7,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Command } from 'commander';
 
-import { exec } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile as readFileAsync } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -71,28 +70,16 @@ import {
 } from '../../render/contentRenderers.js';
 import { renderFillRecordContent } from '../../render/fillRecordRenderer.js';
 
-/**
- * Open a URL in the default browser (cross-platform).
- */
-function openBrowser(url: string): void {
-  const platform = process.platform;
-
-  let command: string;
-  if (platform === 'darwin') {
-    command = `open "${url}"`;
-  } else if (platform === 'win32') {
-    command = `start "" "${url}"`;
-  } else {
-    // Linux and other Unix-like systems
-    command = `xdg-open "${url}"`;
-  }
-
-  exec(command, (error) => {
-    if (error) {
-      // Silently ignore - user can still open URL manually
-    }
-  });
-}
+const LOOPBACK = '127.0.0.1';
+const PAGE_SECURITY_POLICY = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  'sandbox allow-scripts allow-forms allow-same-origin',
+].join('; ');
 
 // =============================================================================
 // Tab Configuration
@@ -137,8 +124,8 @@ export function registerServeCommand(program: Command): void {
     .command('serve <file>')
     .description('Serve a file as a web page (forms are interactive, others are read-only)')
     .option('-p, --port <port>', 'Port to serve on', String(DEFAULT_PORT))
-    .option('--no-open', "Don't open browser automatically")
-    .action(async (file: string, options: { port?: string; open?: boolean }, cmd: Command) => {
+    .option('--no-open', 'Compatibility option (the browser is opened manually)')
+    .action(async (file: string, options: { port?: string }, cmd: Command) => {
       const ctx = getCommandContext(cmd);
       const port = parseInt(options.port ?? String(DEFAULT_PORT), 10);
       const filePath = resolve(file);
@@ -159,6 +146,8 @@ export function registerServeCommand(program: Command): void {
 
         // Start the server
         const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+          res.setHeader('Content-Security-Policy', PAGE_SECURITY_POLICY);
+          res.setHeader('X-DNS-Prefetch-Control', 'off');
           handleRequest(req, res, filePath, fileType, form, ctx, tabs, (updatedForm) => {
             form = updatedForm;
           }).catch((err) => {
@@ -168,17 +157,22 @@ export function registerServeCommand(program: Command): void {
           });
         });
 
-        server.listen(port, () => {
-          const url = `http://localhost:${port}`;
+        const listenerFd = process.env.MARKFORM_LOOPBACK_FD;
+        const listenOptions =
+          listenerFd === undefined ? { host: LOOPBACK, port } : { fd: Number(listenerFd) };
+        server.listen(listenOptions, () => {
+          const address = server.address();
+          if (!address || typeof address === 'string' || address.address !== LOOPBACK) {
+            server.close();
+            logError('Expected a loopback TCP listener.');
+            process.exitCode = 1;
+            return;
+          }
+          const url = `http://${LOOPBACK}:${address.port}`;
           const typeLabel =
             fileType === 'form' ? 'Form' : fileType === 'unknown' ? 'File' : fileType.toUpperCase();
           logInfo(ctx, pc.green(`\n✓ ${typeLabel} server running at ${pc.bold(url)}\n`));
           logInfo(ctx, pc.dim('Press Ctrl+C to stop\n'));
-
-          // Open browser by default unless --no-open is specified
-          if (options.open !== false) {
-            openBrowser(url);
-          }
         });
 
         // Handle graceful shutdown

@@ -306,6 +306,10 @@ See [the FAQ](#faq) for more on the design.
 
 ## Quick Start
 
+For the personal offline fork, use the [Linux offline launcher](#offline-form-editing)
+for browser form editing. The examples below describe the upstream project, including
+some commands that require network access upstream.
+
 There are three ways to get started, from quickest to most thorough:
 
 **1. Run an example automatically** — copy bundled forms and let an LLM fill one:
@@ -587,28 +591,23 @@ markform models
 markform --help
 ```
 
-## API Key Setup
+## Offline form editing
 
-Export the appropriate environment variable for your provider before running
-`markform fill`. The CLI uses the environment supplied by its caller and skips project
-`.env` and `.env.local` files. Browser form editing with `markform serve` needs no API key.
+Build the fork with `pnpm build` after installing its dependencies, then on Linux run:
 
-Supported providers:
+```sh
+python3 scripts/serve-offline.py path/to/brief.form.md
+```
 
-| Provider | Env Variable | Native Web Search |
-| --- | --- | :---: |
-| openai | `OPENAI_API_KEY` | ✓ |
-| anthropic | `ANTHROPIC_API_KEY` | ✓ |
-| google | `GOOGLE_API_KEY` | ✓ |
-| xai | `XAI_API_KEY` | ✓ |
-| deepseek | `DEEPSEEK_API_KEY` | ✗ |
+Open the printed loopback URL manually. The launcher requires Python 3 and
+`libseccomp.so.2`. It gives the editor a single loopback listener and applies a
+kernel filter that prevents new network connections from the editor process.
+Setup and dependency downloads take place separately. Your browser is a separate
+process with its own network settings.
 
-Run `markform models` to see available models.
-See
-[`src/settings.ts`](https://github.com/jlevy/markform/blob/main/packages/markform/src/settings.ts)
-for defaults.
-
-If unsure, try `gpt-5-mini` first as it’s fast and supports web search.
+The fork's CLI supports local editing, validation, and mock or interactive fills.
+Live AI and web research commands are disabled. The CLI skips project `.env` and
+`.env.local` files and needs no API key for form editing.
 
 ## Programmatic Usage
 

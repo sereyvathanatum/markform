@@ -20,7 +20,7 @@ import pc from 'picocolors';
 import { parseForm } from '../../engine/parse.js';
 import { inspect } from '../../engine/inspect.js';
 import { applyPatches } from '../../engine/apply.js';
-import type { ParsedForm } from '../../engine/coreTypes.js';
+import type { ParsedForm, RunMode } from '../../engine/coreTypes.js';
 import {
   AGENT_ROLE,
   USER_ROLE,
@@ -102,6 +102,14 @@ async function promptForModel(webSearchRequired: boolean): Promise<string | null
   }
 
   return selection;
+}
+
+function requireOfflineRunMode(mode: RunMode): void {
+  if (mode !== 'interactive') {
+    throw new Error(
+      'Live AI and web research are disabled in this offline fork. Use markform serve.',
+    );
+  }
 }
 
 /**
@@ -317,6 +325,7 @@ export async function runForm(
   }
 
   const { runMode } = runModeResult;
+  requireOfflineRunMode(runMode);
 
   switch (runMode) {
     case 'interactive':
@@ -449,6 +458,7 @@ export function registerRunCommand(program: Command): void {
         }
 
         const { runMode, source } = runModeResult;
+        requireOfflineRunMode(runMode);
         logInfo(ctx, `Run mode: ${runMode} (${formatRunModeSource(source)})`);
 
         // =====================================================================

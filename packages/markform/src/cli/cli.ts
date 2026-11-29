@@ -108,6 +108,18 @@ Getting Started:
   registerStatusCommand(program);
   registerValidateCommand(program);
 
+  program.hook('preAction', (_root, command) => {
+    if (command.name() === 'research') {
+      throw new Error('Web research is disabled in this offline fork.');
+    }
+    if (command.name() === 'fill') {
+      const { model, mock, interactive } = command.opts();
+      if (model && !mock && !interactive) {
+        throw new Error('Live AI is disabled in this offline fork. Use --mock or --interactive.');
+      }
+    }
+  });
+
   return program;
 }
 
