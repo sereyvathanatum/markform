@@ -1,0 +1,80 @@
+---
+name: markform-questionnaire
+description: Create blank Markform (.form.md) questionnaires that a person answers in the local browser editor and returns manually. Use when asked to turn clarifying questions, project decisions, or an intake checklist into a Markform.
+---
+
+# Write a Markform questionnaire
+
+Turn decisions the user needs to make into a batch of 1–20 questions. Use the
+user's wording and language where practical. Put essential context in the field
+label because the editor's **Edit** tab shows labels and controls. Keep each
+question focused on one decision and group related questions when it helps.
+
+Write a UTF-8 `.form.md` file with the Markdown below as a template. When you
+cannot create a file, give the complete source in a single fenced code block
+with a suggested `.form.md` filename. The file itself starts with the frontmatter
+or opening form tag.
+
+## Field choices
+
+- Use `single_select` for a dropdown with exactly one answer, including Yes/No.
+  Add an explicit “Unsure” option when uncertainty affects the next step.
+- Use `multi_select` for checkboxes where several choices can apply.
+- Use `string` for an open answer. The browser editor displays it on one line.
+  Use `string_list` for genuinely separate lines or items.
+- Mark a question `required=true` when its answer is needed to proceed. Add a
+  separate optional text field when the user may need to explain a choice.
+
+Use HTML comment tags, unique field IDs, and unique option IDs within each
+question. Use lowercase letters, digits, and underscores for IDs and
+`role="user"` for fields. Put every dropdown or checkbox option on its own
+`- [ ] Label <!-- #option_id -->` line. Leave choices unchecked and text fields
+empty unless the user explicitly supplied answers.
+
+## Example
+
+```markdown
+---
+markform:
+  spec: MF/0.1
+  title: Project brief
+---
+
+<!-- form id="project_brief" -->
+<!-- group id="decisions" title="Project decisions" -->
+
+<!-- field kind="single_select" id="public_access" role="user" label="Should the report be public?" required=true -->
+- [ ] Yes <!-- #yes -->
+- [ ] No <!-- #no -->
+<!-- /field -->
+
+<!-- field kind="single_select" id="format" role="user" label="Which format should the report use?" required=true -->
+- [ ] PDF <!-- #pdf -->
+- [ ] Markdown <!-- #markdown -->
+<!-- /field -->
+
+<!-- field kind="multi_select" id="sections" role="user" label="Which sections should the report include?" -->
+- [ ] Summary <!-- #summary -->
+- [ ] Timeline <!-- #timeline -->
+- [ ] Budget <!-- #budget -->
+<!-- /field -->
+
+<!-- field kind="string" id="notes" role="user" label="What else should the report cover?" --><!-- /field -->
+
+<!-- /group -->
+<!-- /form -->
+```
+
+## Check and hand off
+
+If a local Markform CLI is already available, run
+`markform inspect questionnaire.form.md` to confirm that it parses and contains
+the intended fields. Otherwise, check tag pairing, IDs, question count, and
+option lists by inspection.
+
+Tell the user to open the file in their local Markform editor, complete it in the
+**Edit** tab, and click **Save**. Markform saves a completed copy such as
+`questionnaire-filled1.form.md`. The user can paste their answers or share that
+file whenever they are ready. Wait for their reply before using the answers.
+Keep this handoff manual. The authoring task needs no server, agent integration,
+account credentials, or automatic submission.

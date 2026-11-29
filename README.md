@@ -609,6 +609,9 @@ The fork's CLI supports local editing, validation, and mock or interactive fills
 Live AI and web research commands are disabled. The CLI skips project `.env` and
 `.env.local` files and needs no API key for form editing.
 
+Give your AI agent the [Markform questionnaire skill](skills/markform-questionnaire/SKILL.md)
+to generate a blank form you can answer and return manually.
+
 ## Programmatic Usage
 
 Markform exports a parsing engine, rendering functions, and AI SDK integration for use
