@@ -368,6 +368,8 @@ export interface SerializeOptions {
    * Falls back to regeneration if rawSource is unavailable.
    */
   preserveContent?: boolean;
+  /** Add visible headings for the form, groups, and field labels. */
+  includeMarkdownHeadings?: boolean;
 }
 
 // =============================================================================
@@ -1306,6 +1308,19 @@ function serializeNotes(notes: Note[]): string {
 // Group and Form Serialization
 // =============================================================================
 
+function markdownHeading(prefix: string, text: string): string {
+  const escaped = text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/{/g, '&#123;')
+    .replace(/}/g, '&#125;')
+    .replace(/[\\`*_#~[\]]/g, '\\$&');
+  return `${prefix} ${escaped}`;
+}
+
 /**
  * Serialize a field group.
  * Implicit groups (fields placed directly under the form) are serialized
@@ -1315,6 +1330,7 @@ function serializeFieldGroup(
   group: FieldGroup,
   responses: Record<Id, FieldResponse>,
   docs: DocumentationBlock[],
+  includeMarkdownHeadings: boolean,
 ): string {
   const lines: string[] = [];
 
@@ -1341,6 +1357,10 @@ function serializeFieldGroup(
     lines.push(`{% group ${attrStr} %}`);
   }
 
+  if (includeMarkdownHeadings && group.title) {
+    lines.push('', markdownHeading('##', group.title));
+  }
+
   // Group doc blocks by ref
   const docsByRef = new Map<string, DocumentationBlock[]>();
   for (const doc of docs) {
@@ -1351,6 +1371,9 @@ function serializeFieldGroup(
 
   for (const field of group.children) {
     lines.push('');
+    if (includeMarkdownHeadings) {
+      lines.push(markdownHeading('###', field.label), '');
+    }
     lines.push(serializeField(field, responses));
 
     // Add any doc blocks for this field
@@ -1380,6 +1403,7 @@ function serializeFormSchema(
   responses: Record<Id, FieldResponse>,
   docs: DocumentationBlock[],
   notes: Note[],
+  markdownTitle?: string,
 ): string {
   const attrs: Record<string, unknown> = { id: schema.id };
   if (schema.title) {
@@ -1397,6 +1421,10 @@ function serializeFormSchema(
     docsByRef.set(doc.ref, list);
   }
 
+  if (markdownTitle !== undefined) {
+    lines.push('', markdownHeading('#', markdownTitle));
+  }
+
   // Add form-level doc blocks
   const formDocs = docsByRef.get(schema.id);
   if (formDocs) {
@@ -1408,7 +1436,7 @@ function serializeFormSchema(
 
   for (const group of schema.groups) {
     lines.push('');
-    lines.push(serializeFieldGroup(group, responses, docs));
+    lines.push(serializeFieldGroup(group, responses, docs, markdownTitle !== undefined));
   }
 
   // Add notes at end of form, before closing tag (markform-217)
@@ -1505,6 +1533,9 @@ function buildFrontmatter(metadata: FormMetadata | undefined, specVersion: strin
 export function serializeForm(form: ParsedForm, opts?: SerializeOptions): string {
   const specVersion = opts?.specVersion ?? MF_SPEC_VERSION;
   const preserveContent = opts?.preserveContent ?? true;
+  const markdownTitle = opts?.includeMarkdownHeadings
+    ? (form.schema.title ?? form.metadata?.title ?? form.schema.id)
+    : undefined;
 
   // Determine output syntax style:
   // 1. Use explicit option if provided
@@ -1517,7 +1548,12 @@ export function serializeForm(form: ParsedForm, opts?: SerializeOptions): string
   // - rawSource is available
   // - tagRegions are available
   if (preserveContent && form.rawSource && form.tagRegions) {
-    const preserved = serializeWithContentPreservation(form, specVersion, syntaxStyle);
+    const preserved = serializeWithContentPreservation(
+      form,
+      specVersion,
+      syntaxStyle,
+      markdownTitle,
+    );
     if (preserved !== null) {
       return preserved;
     }
@@ -1525,7 +1561,7 @@ export function serializeForm(form: ParsedForm, opts?: SerializeOptions): string
   }
 
   // Regeneration mode: build from structured data
-  return serializeFromScratch(form, specVersion, syntaxStyle);
+  return serializeFromScratch(form, specVersion, syntaxStyle, markdownTitle);
 }
 
 /**
@@ -1737,6 +1773,7 @@ function serializeWithContentPreservation(
   form: ParsedForm,
   specVersion: string,
   syntaxStyle: SyntaxStyle,
+  markdownTitle?: string,
 ): string | null {
   if (!form.rawSource) {
     return null;
@@ -1758,7 +1795,13 @@ function serializeWithContentPreservation(
   const contentAfter = form.rawSource.slice(formEnd);
 
   // Serialize the form body in canonical format
-  const formBody = serializeFormSchema(form.schema, form.responsesByFieldId, form.docs, form.notes);
+  const formBody = serializeFormSchema(
+    form.schema,
+    form.responsesByFieldId,
+    form.docs,
+    form.notes,
+    markdownTitle,
+  );
 
   // Combine: frontmatter + preserved before + regenerated form + preserved after
   // Ensure there's always a blank line after frontmatter for consistency with scratch mode
@@ -1789,12 +1832,19 @@ function serializeFromScratch(
   form: ParsedForm,
   specVersion: string,
   syntaxStyle: SyntaxStyle,
+  markdownTitle?: string,
 ): string {
   // Build frontmatter from metadata (preserves roles, instructions, harness config, run_mode)
   const frontmatter = buildFrontmatter(form.metadata, specVersion);
 
   // Serialize form body
-  const body = serializeFormSchema(form.schema, form.responsesByFieldId, form.docs, form.notes);
+  const body = serializeFormSchema(
+    form.schema,
+    form.responsesByFieldId,
+    form.docs,
+    form.notes,
+    markdownTitle,
+  );
 
   let result = `${frontmatter}\n\n${body}\n`;
 

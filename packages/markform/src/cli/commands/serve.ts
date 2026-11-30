@@ -566,7 +566,7 @@ async function handleSave(
     const newPath = generateVersionedPath(filePath);
 
     // Serialize the form
-    const content = serializeForm(form);
+    const content = serializeForm(form, { includeMarkdownHeadings: true });
 
     if (ctx.dryRun) {
       logInfo(ctx, `[DRY RUN] Would save to: ${newPath}`);
@@ -594,7 +594,7 @@ async function handleSave(
  */
 export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
   const { schema, responsesByFieldId } = form;
-  const formTitle = schema.title ?? schema.id;
+  const formTitle = schema.title ?? form.metadata?.title ?? schema.id;
 
   const groupsHtml = schema.groups
     .map((group) => renderGroup(group, responsesByFieldId))

@@ -31,6 +31,10 @@ or opening form tag.
 - Mark a question `required=true` when its answer is needed to proceed. Add a
   separate optional text field when the user may need to explain a choice.
 
+Repeat the title and each field label as ordinary Markdown headings so both
+the blank and completed form are readable in conventional previews. Keep the
+visible question heading and the field label identical.
+
 Use HTML comment tags, unique field IDs, and unique option IDs within each
 question. Use lowercase letters, digits, and underscores for IDs and
 `role="user"` for fields. Put every dropdown or checkbox option on its own
@@ -47,23 +51,36 @@ markform:
 ---
 
 <!-- form id="project_brief" -->
+
+# Project brief
+
 <!-- group id="decisions" title="Project decisions" -->
+
+## Project decisions
+
+### Should the report be public?
 
 <!-- field kind="single_select" id="public_access" role="user" label="Should the report be public?" required=true -->
 - [ ] Yes <!-- #yes -->
 - [ ] No <!-- #no -->
 <!-- /field -->
 
+### Which format should the report use?
+
 <!-- field kind="single_select" id="format" role="user" label="Which format should the report use?" required=true -->
 - [ ] PDF <!-- #pdf -->
 - [ ] Markdown <!-- #markdown -->
 <!-- /field -->
+
+### Which sections should the report include?
 
 <!-- field kind="multi_select" id="sections" role="user" label="Which sections should the report include?" -->
 - [ ] Summary <!-- #summary -->
 - [ ] Timeline <!-- #timeline -->
 - [ ] Budget <!-- #budget -->
 <!-- /field -->
+
+### What else should the report cover?
 
 <!-- field kind="string" id="notes" role="user" label="What else should the report cover?" --><!-- /field -->
 

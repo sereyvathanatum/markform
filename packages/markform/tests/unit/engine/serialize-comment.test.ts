@@ -139,6 +139,36 @@ Some text after`;
   });
 
   describe('serializeForm - syntax style preservation', () => {
+    it('regenerates visible headings once while preserving answers', () => {
+      const source = `---
+markform:
+  spec: MF/0.1
+  title: Workshop
+---
+
+<!-- form id="workshop" -->
+
+# Workshop
+
+<!-- group id="basics" title="Basics" -->
+
+### Is this ready?
+
+<!-- field kind="single_select" id="ready" label="Is this ready?" -->
+- [x] Yes <!-- #yes -->
+- [ ] No <!-- #no -->
+<!-- /field -->
+<!-- /group -->
+<!-- /form -->`;
+
+      const options = { includeMarkdownHeadings: true };
+      const saved = serializeForm(parseForm(source), options);
+      const headings = saved.split('\n').filter((line) => line.startsWith('#'));
+      expect(headings).toEqual(['# Workshop', '## Basics', '### Is this ready?']);
+      expect(saved).toContain('- [x] Yes <!-- #yes -->');
+      expect(serializeForm(parseForm(saved), options)).toBe(saved);
+    });
+
     it('outputs HTML comment syntax when form.syntaxStyle is html-comment', () => {
       const markdown = `---
 markform:
