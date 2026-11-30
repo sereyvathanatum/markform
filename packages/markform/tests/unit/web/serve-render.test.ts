@@ -46,28 +46,24 @@ import {
 // }
 
 describe('buildFormTabs', () => {
-  it('should use "Form" label for view tab and place Report second', () => {
+  it('puts Edit first, followed by Form and Report', () => {
     const tabs = buildFormTabs('/tmp/test.form.md');
-    const labels = tabs.map((t) => t.label);
-    const ids = tabs.map((t) => t.id);
-
-    expect(tabs).toHaveLength(6);
-
-    // View tab renamed to "Form"
-    expect(ids[0]).toBe('view');
-    expect(labels[0]).toBe('Form');
-
-    // Report should be second
-    expect(ids[1]).toBe('report');
-    expect(labels[1]).toBe('Report');
-
-    // Edit third
-    expect(ids[2]).toBe('form');
-    expect(labels[2]).toBe('Edit');
-
-    // Full order
-    expect(ids).toEqual(['view', 'report', 'form', 'source', 'values', 'schema']);
-    expect(labels).toEqual(['Form', 'Report', 'Edit', 'Source', 'Values', 'Schema']);
+    expect(tabs.map((tab) => tab.id)).toEqual([
+      'form',
+      'view',
+      'report',
+      'source',
+      'values',
+      'schema',
+    ]);
+    expect(tabs.map((tab) => tab.label)).toEqual([
+      'Edit',
+      'Form',
+      'Report',
+      'Source',
+      'Values',
+      'Schema',
+    ]);
   });
 });
 
@@ -123,7 +119,7 @@ markform:
       expect(html).toContain('>Values</button>');
     });
 
-    it('should mark first tab as active', () => {
+    it('shows the editor by default even when Edit is not the first tab', () => {
       const form = parseForm(formContent);
       const tabs = [
         { id: 'view' as const, label: 'Form', path: '/test.form.md' },
@@ -133,8 +129,9 @@ markform:
       ];
       const html = renderFormHtml(form, tabs);
 
-      // First button (View) should have 'active' class
-      expect(html).toMatch(/tab-btn active[^"]*"[^>]*data-tab="view"/);
+      expect(html).toContain('class="tab-btn active" data-tab="form"');
+      expect(html).toContain('id="tab-form" class="tab-content active"');
+      expect(html).toContain('id="tab-view" class="tab-content"');
     });
 
     it('should include tab content containers', () => {

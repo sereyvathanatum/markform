@@ -95,13 +95,13 @@ export interface Tab {
 /**
  * Build tabs for a form file.
  * All tabs are always present - content is generated dynamically from the form.
- * Tab order: Form, Report, Edit, Source, Values, Schema, Fill Record (if sidecar exists)
+ * Tab order: Edit, Form, Report, Source, Values, Schema, Fill Record (if sidecar exists)
  */
 export function buildFormTabs(formPath: string): Tab[] {
   const tabs: Tab[] = [
+    { id: 'form', label: 'Edit', path: formPath }, // Interactive editor
     { id: 'view', label: 'Form', path: null }, // Rendered form view
     { id: 'report', label: 'Report', path: null }, // Clean report (no instructions)
-    { id: 'form', label: 'Edit', path: formPath }, // Interactive editor
     { id: 'source', label: 'Source', path: formPath }, // Form source
     { id: 'values', label: 'Values', path: null }, // Exported values as YAML
     { id: 'schema', label: 'Schema', path: null }, // JSON Schema
@@ -606,8 +606,8 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     ? `<div class="tab-bar">
         ${tabs
           .map(
-            (tab, i) =>
-              `<button class="tab-btn${i === 0 ? ' active' : ''}" data-tab="${tab.id}">${escapeHtml(tab.label)}</button>`,
+            (tab) =>
+              `<button class="tab-btn${tab.id === 'form' ? ' active' : ''}" data-tab="${tab.id}">${escapeHtml(tab.label)}</button>`,
           )
           .join('\n        ')}
       </div>`
@@ -638,6 +638,26 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
       margin-bottom: 1.5rem;
       border-bottom: 2px solid #dee2e6;
       padding-bottom: 0;
+    }
+    .save-toast {
+      position: fixed;
+      z-index: 100;
+      right: 16px;
+      bottom: 16px;
+      max-width: min(440px, calc(100% - 32px));
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: #14532d;
+      color: #fff;
+      box-shadow: 0 4px 16px #0003;
+      overflow-wrap: anywhere;
+      pointer-events: none;
+    }
+    .save-toast[data-error="true"] {
+      background: #991b1b;
+    }
+    .save-toast:empty {
+      padding: 0;
     }
     .tab-btn {
       padding: 0.5rem 1rem;
@@ -1006,10 +1026,10 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
 <body>
   <h1>${escapeHtml(formTitle)}</h1>
   ${tabBarHtml}
-  <div id="tab-view" class="tab-content active">
+  <div id="tab-view" class="tab-content">
     <div class="loading">Loading...</div>
   </div>
-  <div id="tab-form" class="tab-content">
+  <div id="tab-form" class="tab-content active">
     <form method="POST" action="/save" id="markform">
       ${groupsHtml}
       <div class="toolbar">
@@ -1018,6 +1038,7 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     </form>
   </div>
   ${showTabs ? '<div id="tab-other" class="tab-content"><div class="loading">Loading...</div></div>' : ''}
+  <div id="save-toast" class="save-toast" role="status" aria-atomic="true"></div>
   <script>
     // Copy YAML content handler for Fill Record tab (must be global for dynamically loaded content)
     function frCopyYaml(btn) {
@@ -1081,9 +1102,23 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
       });
     });
 
-    document.getElementById('markform').addEventListener('submit', async (e) => {
+    const saveToast = document.getElementById('save-toast');
+    let toastTimer;
+    function showSaveToast(message, isError = false) {
+      clearTimeout(toastTimer);
+      saveToast.dataset.error = String(isError);
+      saveToast.textContent = message;
+      if (!isError) {
+        toastTimer = setTimeout(() => { saveToast.textContent = ''; }, 8000);
+      }
+    }
+
+    const editor = document.getElementById('markform');
+    const saveButton = editor.querySelector('button[type="submit"]');
+    editor.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const formData = new FormData(e.target);
+      if (saveButton.disabled) return;
+      const formData = new FormData(editor);
       const params = new URLSearchParams();
 
       // Add skip markers for skipped fields
@@ -1094,6 +1129,7 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
       for (const [key, value] of formData) {
         params.append(key, value);
       }
+      saveButton.disabled = true;
       try {
         const res = await fetch('/save', {
           method: 'POST',
@@ -1101,14 +1137,16 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
           body: params.toString()
         });
         const data = await res.json();
-        if (data.success) {
-          alert('Saved to: ' + data.path);
-          location.reload();
+        if (res.ok && data.success) {
+          for (const key of Object.keys(tabCache)) delete tabCache[key];
+          showSaveToast((data.dryRun ? 'Would save to: ' : 'Answers saved to: ') + data.path);
         } else {
-          alert('Error: ' + data.error);
+          showSaveToast('Save failed: ' + (data.error || res.statusText), true);
         }
       } catch (err) {
-        alert('Save failed: ' + err.message);
+        showSaveToast('Save failed: ' + err.message, true);
+      } finally {
+        saveButton.disabled = false;
       }
     });
 
@@ -1174,12 +1212,12 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
 
     // Navigate to a tab by id, updating the button state and hash
     let navigating = false;
-    async function navigateToTab(tabId) {
+    async function navigateToTab(tabId, updateHash = true) {
       navigating = true;
       tabButtons.forEach(b => b.classList.remove('active'));
       const btn = document.querySelector('[data-tab="' + tabId + '"]');
       if (btn) btn.classList.add('active');
-      location.hash = tabId;
+      if (updateHash) location.hash = tabId;
       await showTab(tabId);
       navigating = false;
     }
@@ -1194,12 +1232,15 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     window.addEventListener('hashchange', () => {
       if (navigating) return;
       const hash = window.location.hash.slice(1);
-      if (hash) navigateToTab(hash);
+      const tabId = Array.from(tabButtons).some(btn => btn.dataset.tab === hash) ? hash : 'form';
+      navigateToTab(tabId, false);
     });
 
-    // Load initial tab from hash or default to Form (view) tab
-    const initialTab = window.location.hash.slice(1) || 'view';
-    navigateToTab(initialTab);
+    // Edit is already visible. Honor explicit tab links.
+    const initialTab = window.location.hash.slice(1);
+    if (Array.from(tabButtons).some(btn => btn.dataset.tab === initialTab)) {
+      navigateToTab(initialTab, false);
+    }
 
     // URL copy tooltip functionality - initialize once
     (function initUrlCopyTooltip() {
