@@ -31,9 +31,10 @@ or opening form tag.
 - Mark a question `required=true` when its answer is needed to proceed. Add a
   separate optional text field when the user may need to explain a choice.
 
-Repeat the title and each field label as ordinary Markdown headings so both
-the blank and completed form are readable in conventional previews. Keep the
-visible question heading and the field label identical.
+Use ordinary Markdown headings inside the form for the title, titled groups,
+and questions. Place each question heading immediately before its field tag
+and use the same wording in the heading and the field label. A conventional
+Markdown preview shows those headings above the options and saved answers.
 
 Use HTML comment tags, unique field IDs, and unique option IDs within each
 question. Use lowercase letters, digits, and underscores for IDs and

@@ -13,6 +13,35 @@ Markform is structured Markdown for forms.
 Files combine YAML frontmatter with HTML comment tags to define typed, validated fields.
 Forms render cleanly on GitHub since structure is hidden in comments.
 
+## Author questionnaires for Markdown preview
+
+When writing a questionnaire, use HTML comments for Markform tags and ordinary
+Markdown headings for the title, sections, and questions. Put each question heading
+immediately before its field tag and use the same wording in the field's `label`.
+Put the title and questions inside the form so the fork's web editor can regenerate
+those headings on save. The options and saved answers then appear under the relevant
+questions in a conventional Markdown preview.
+
+```markdown
+<!-- form id="project_brief" title="Project brief" -->
+
+# Project brief
+
+<!-- group id="decisions" title="Decisions" -->
+
+## Decisions
+
+### Should the report be public?
+
+<!-- field kind="single_select" id="public_access" role="user" label="Should the report be public?" required=true -->
+- [ ] Yes <!-- #yes -->
+- [ ] No <!-- #no -->
+<!-- /field -->
+
+<!-- /group -->
+<!-- /form -->
+```
+
 ## Getting Started
 
 There are three ways to help a user get started with Markform:
