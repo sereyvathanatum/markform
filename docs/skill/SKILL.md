@@ -42,6 +42,20 @@ questions in a conventional Markdown preview.
 <!-- /form -->
 ```
 
+To attach an image the person needs while answering, save it next to the form
+(for example in `images/`) and add a `description` block after the field. The web
+editor shows it between the question and its controls, and a Markdown preview
+shows it after the options:
+
+```markdown
+<!-- description ref="public_access" -->
+![Draft report cover](images/report-cover.png)
+<!-- /description -->
+```
+
+Use paths relative to the form. The editor makes no network requests, so remote
+images appear only as links.
+
 ## Getting Started
 
 There are three ways to help a user get started with Markform:

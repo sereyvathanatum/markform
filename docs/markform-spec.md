@@ -583,6 +583,10 @@ Example values or usage...
 - The Markdoc tag name determines the documentation `tag` property (`description`,
   `instructions`, `notes`, `examples`, or `documentation` for general content)
 
+- The body is Markdown.
+  Parsers keep a block body’s source verbatim (minus shared indentation), including
+  images, links, emphasis, and lists, so serialization round-trips it unchanged
+
 **Placement rules (MF/0.1):**
 
 - Doc blocks MAY appear inside `form` and `group` as direct children

@@ -12,9 +12,8 @@ resolve them. Make consequential assumptions explicit in the questions and ask
 the user to confirm or correct them.
 
 Use the user's wording and language where practical. Put essential context in
-the field label because the editor's **Edit** tab shows labels and controls.
-Keep each question focused on one decision and group related questions when it
-helps.
+the field label. Keep each question focused on one decision and group related
+questions when it helps.
 
 Write a UTF-8 `.form.md` file with the Markdown below as a template. When you
 cannot create a file, give the complete source in a single fenced code block
@@ -35,6 +34,31 @@ Use ordinary Markdown headings inside the form for the title, titled groups,
 and questions. Place each question heading immediately before its field tag
 and use the same wording in the heading and the field label. A conventional
 Markdown preview shows those headings above the options and saved answers.
+
+## Images and extra context
+
+When the person needs to see something to answer (a screenshot, diagram,
+mockup, or chart), attach it to the question. Save the image in an `images/`
+folder next to the form, then add a `description` block directly after the
+field's closing tag that references the field ID:
+
+```markdown
+<!-- /field -->
+
+<!-- description ref="layout" -->
+![Current and proposed layouts side by side](images/layouts.png)
+<!-- /description -->
+```
+
+The **Edit** tab shows the description, image included, between the question
+and its answer controls. Use a path relative to the form and alt text that
+says what the image shows. The editor works offline, so remote `https://`
+images appear only as links. Copy them into `images/` instead. A description
+can also hold short Markdown text, such as a sentence of background or a list
+of what each option means. When you share the form, share the `images/`
+folder with it.
+
+## Tags and IDs
 
 Use HTML comment tags, unique field IDs, and unique option IDs within each
 question. Use lowercase letters, digits, and underscores for IDs and

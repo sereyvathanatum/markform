@@ -5,7 +5,13 @@
  * No CLI or server dependencies.
  */
 
-import type { Field, FieldValue, ParsedForm } from '../engine/coreTypes.js';
+import type {
+  DocumentationBlock,
+  DocumentationTag,
+  Field,
+  FieldValue,
+  ParsedForm,
+} from '../engine/coreTypes.js';
 import { friendlyUrlAbbrev, formatBareUrlsAsHtmlLinks } from '../utils/urlFormat.js';
 import { escapeHtml } from './renderUtils.js';
 
@@ -198,17 +204,37 @@ function renderViewFieldValue(
   }
 }
 
+/** Doc block tags shown in the web views, in display order. */
+const WEB_DOC_TAGS: readonly DocumentationTag[] = ['description', 'documentation', 'instructions'];
+
+/**
+ * Render the doc blocks that reference a form, group, or field.
+ * Bodies are Markdown, so they can carry images, links, and lists.
+ */
+export function renderDocBlocksHtml(docs: readonly DocumentationBlock[], ref: string): string {
+  return WEB_DOC_TAGS.flatMap((tag) =>
+    docs.filter((doc) => doc.ref === ref && doc.tag === tag && doc.bodyMarkdown.trim() !== ''),
+  )
+    .map(
+      (doc) =>
+        `<div class="doc-block doc-${doc.tag}">${renderMarkdownContent(doc.bodyMarkdown)}</div>`,
+    )
+    .join('');
+}
+
 /**
  * Render form view content (read-only display of form fields).
  * Used for View tab content.
  */
 export function renderViewContent(form: ParsedForm): string {
-  const { schema, responsesByFieldId } = form;
+  const { schema, responsesByFieldId, docs } = form;
   let html = '<div class="view-content">';
+  html += renderDocBlocksHtml(docs, schema.id);
 
   for (const group of schema.groups) {
     const groupTitle = group.title ?? group.id;
     html += `<div class="view-group"><h2>${escapeHtml(groupTitle)}</h2>`;
+    html += renderDocBlocksHtml(docs, group.id);
 
     for (const field of group.children) {
       const response = responsesByFieldId[field.id];
@@ -226,6 +252,7 @@ export function renderViewContent(form: ParsedForm): string {
         html += ` <span class="skipped-badge">Skipped</span>`;
       }
       html += '</div>';
+      html += renderDocBlocksHtml(docs, field.id);
 
       // Render value based on field type
       html += renderViewFieldValue(field, value, isSkipped, skipReason);
@@ -295,15 +322,78 @@ export function renderSourceContent(content: string): string {
 }
 
 // =============================================================================
+// Markdown Images
+// =============================================================================
+
+/** Matches `![alt](src)` and `![alt](src "title")`; src may be wrapped in `<...>`. */
+const MARKDOWN_IMAGE_PATTERN = /!\[([^\]]*)\]\(\s*(<[^>\n]*>|[^\s)]+)(?:\s+"([^"]*)")?\s*\)/g;
+
+/** Marks where a rendered image goes back in after inline formatting. */
+const IMAGE_PLACEHOLDER = '';
+const IMAGE_PLACEHOLDER_PATTERN = new RegExp(`${IMAGE_PLACEHOLDER}(\\d+)${IMAGE_PLACEHOLDER}`, 'g');
+
+/**
+ * Classify a Markdown image source.
+ *
+ * Paths relative to the form and embedded data images display inline. Remote URLs
+ * display as links, so opening a form makes no network requests. Other schemes
+ * (javascript:, file:, ...) are rejected.
+ */
+function classifyImageSource(raw: string): { kind: 'inline' | 'remote'; src: string } | null {
+  const unwrapped = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
+  const src = unwrapped.trim().replace(/ /g, '%20');
+  if (src === '') {
+    return null;
+  }
+  if (/^data:image\/(?:apng|avif|bmp|gif|jpeg|jpg|png|svg\+xml|webp)[;,]/i.test(src)) {
+    return { kind: 'inline', src };
+  }
+  if (/^https?:\/\//i.test(src) || src.startsWith('//')) {
+    return { kind: 'remote', src };
+  }
+  if (/^[a-z][a-z\d+.-]*:/i.test(src)) {
+    return null;
+  }
+  return { kind: 'inline', src };
+}
+
+/**
+ * Render one Markdown image as HTML (an `<img>`, a link for remote images, or alt text).
+ */
+function renderMarkdownImage(alt: string, rawSrc: string, title: string | undefined): string {
+  const source = classifyImageSource(rawSrc);
+  if (!source) {
+    return escapeHtml(alt);
+  }
+  const src = escapeHtml(source.src);
+  const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+  if (source.kind === 'remote') {
+    const label = escapeHtml(alt || friendlyUrlAbbrev(source.src));
+    return `<a href="${src}" target="_blank" rel="noopener noreferrer" class="url-link remote-image-link" data-url="${src}"${titleAttr}>Image: ${label}</a>`;
+  }
+  return `<img src="${src}" alt="${escapeHtml(alt)}"${titleAttr} class="md-image" loading="lazy">`;
+}
+
+// =============================================================================
 // Markdown Content Renderer
 // =============================================================================
 
 /**
- * Format inline markdown (bold, italic, code, links, checkboxes).
+ * Format inline markdown (images, bold, italic, code, links, checkboxes).
  * Also auto-links bare URLs for consistency.
  */
 function formatInlineMarkdown(text: string): string {
-  let result = escapeHtml(text);
+  // Swap images for placeholders first so link, emphasis, and bare-URL
+  // formatting below cannot rewrite their sources.
+  const images: string[] = [];
+  const withPlaceholders = text.replace(
+    MARKDOWN_IMAGE_PATTERN,
+    (_: string, alt: string, src: string, title: string | undefined) => {
+      images.push(renderMarkdownImage(alt, src, title));
+      return `${IMAGE_PLACEHOLDER}${images.length - 1}${IMAGE_PLACEHOLDER}`;
+    },
+  );
+  let result = escapeHtml(withPlaceholders);
   // Checkboxes - render before other formatting to avoid conflicts
   // Checked checkbox [x] or [X]
   result = result.replace(/\[x\]/gi, '<span class="checkbox checked">☑</span>');
@@ -339,7 +429,9 @@ function formatInlineMarkdown(text: string): string {
       return `<a href="${escapeHtml(fullUrl)}" target="_blank" class="url-link" data-url="${escapeHtml(fullUrl)}">${escapeHtml(display)}</a>`;
     },
   );
-  return result;
+  return result.replace(IMAGE_PLACEHOLDER_PATTERN, (_: string, index: string) => {
+    return images[Number(index)] ?? '';
+  });
 }
 
 /**

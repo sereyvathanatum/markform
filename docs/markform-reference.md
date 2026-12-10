@@ -542,6 +542,34 @@ Example values: "AAPL", "GOOGL", "MSFT"
 
 Place doc blocks after the element they reference.
 
+### Images in questions
+
+Doc block bodies are Markdown, so a `description` can attach an image that the person
+answering refers to:
+
+```markdown
+<!-- field kind="single_select" id="layout" label="Which layout should we keep?" -->
+
+- [ ] Current <!-- #current -->
+- [ ] Proposed <!-- #proposed -->
+
+<!-- /field -->
+
+<!-- description ref="layout" -->
+![Current and proposed layouts side by side](images/layouts.png)
+<!-- /description -->
+```
+
+`markform serve` shows a field’s doc blocks between its label and its input in the
+**Edit** and **Form** tabs, and saving keeps them in the filled copy.
+
+- Write image paths relative to the form file, with the images in the form’s folder or a
+  subfolder. The server returns only image files (PNG, JPEG, GIF, WebP, AVIF, SVG, BMP,
+  ICO) from that folder.
+- Embedded `data:image/...` sources also display.
+- Remote `http(s)` images display as links and are not loaded, so opening a form makes
+  no network requests.
+
 ## ID Conventions
 
 - **Form/Group/Field IDs**: Globally unique, `snake_case`

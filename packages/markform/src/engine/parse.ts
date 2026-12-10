@@ -865,10 +865,54 @@ function extractNotes(ast: Node, idIndex: Map<Id, IdIndexEntry>): Note[] {
 const DOC_TAG_NAMES = ['description', 'instructions', 'documentation'] as const;
 
 /**
+ * Remove the indentation shared by all non-blank lines.
+ */
+function dedentLines(lines: string[]): string[] {
+  const indents = lines
+    .filter((line) => line.trim() !== '')
+    .map((line) => /^[ \t]*/.exec(line)?.[0].length ?? 0);
+  const common = indents.length > 0 ? Math.min(...indents) : 0;
+  return common > 0 ? lines.map((line) => line.slice(common)) : lines;
+}
+
+/**
+ * Return the Markdown source between a block tag's opening and closing lines.
+ *
+ * Markdoc reports a block tag's lines as [openStart, openEnd, closeStart, closeEnd].
+ * Using the source keeps images, links, emphasis, and lists that text extraction
+ * would drop. Returns null for inline tags or tags that share a line with content.
+ */
+function extractRawTagBody(node: Node, sourceLines: string[]): string | null {
+  const lines: unknown = node.lines;
+  if (!Array.isArray(lines) || lines.length !== 4) {
+    return null;
+  }
+  const [openStart, bodyStart, bodyEnd] = lines as number[];
+  if (openStart === undefined || bodyStart === undefined || bodyEnd === undefined) {
+    return null;
+  }
+  if (bodyEnd < bodyStart || bodyEnd >= sourceLines.length) {
+    return null;
+  }
+  const openLine = sourceLines[openStart]?.trim() ?? '';
+  const closeLine = sourceLines[bodyEnd]?.trim() ?? '';
+  if (!openLine.startsWith('{%') || !openLine.endsWith('%}') || !closeLine.startsWith('{%')) {
+    return null;
+  }
+  return dedentLines(sourceLines.slice(bodyStart, bodyEnd)).join('\n').trim();
+}
+
+/**
  * Extract all documentation blocks from AST.
  * Looks for {% description %}, {% instructions %}, and {% documentation %} tags.
+ *
+ * @param sourceLines - Lines of the parsed source, used to keep block bodies verbatim
  */
-function extractDocBlocks(ast: Node, idIndex: Map<Id, IdIndexEntry>): DocumentationBlock[] {
+function extractDocBlocks(
+  ast: Node,
+  idIndex: Map<Id, IdIndexEntry>,
+  sourceLines: string[],
+): DocumentationBlock[] {
   const docs: DocumentationBlock[] = [];
   const seenRefs = new Set<string>();
 
@@ -929,7 +973,7 @@ function extractDocBlocks(ast: Node, idIndex: Map<Id, IdIndexEntry>): Documentat
       docs.push({
         tag,
         ref,
-        bodyMarkdown: bodyMarkdown.trim(),
+        bodyMarkdown: extractRawTagBody(node, sourceLines) ?? bodyMarkdown.trim(),
         report: getBooleanAttr(node, 'report'),
       });
     }
@@ -1021,7 +1065,7 @@ export function parseForm(markdown: string): ParsedForm {
   const notes = extractNotes(ast, idIndex);
 
   // Step 5: Extract doc blocks (needs idIndex to validate refs)
-  const docs = extractDocBlocks(ast, idIndex);
+  const docs = extractDocBlocks(ast, idIndex, preprocessed.split('\n'));
 
   // Step 6: Collect tag regions for content preservation
   const tagRegions = collectTagRegions(ast, rawSource, frontmatterLineCount, responsesByFieldId);

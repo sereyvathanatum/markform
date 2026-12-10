@@ -8,9 +8,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Command } from 'commander';
 
 import { existsSync } from 'node:fs';
-import { readFile as readFileAsync } from 'node:fs/promises';
+import { readFile as readFileAsync, realpath, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import pc from 'picocolors';
 import YAML from 'yaml';
@@ -31,6 +31,7 @@ import type {
   CheckboxesField,
   CheckboxesValue,
   DateField,
+  DocumentationBlock,
   Field,
   FieldGroup,
   FieldValue,
@@ -61,6 +62,7 @@ import {
 import { generateVersionedPath } from '../lib/versioning.js';
 import { escapeHtml } from '../../render/renderUtils.js';
 import {
+  renderDocBlocksHtml,
   renderViewContent,
   renderSourceContent,
   renderMarkdownContent,
@@ -75,11 +77,29 @@ const PAGE_SECURITY_POLICY = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
+  "img-src 'self' data:",
   "connect-src 'self'",
   "form-action 'self'",
   "base-uri 'none'",
   'sandbox allow-scripts allow-forms allow-same-origin',
 ].join('; ');
+
+/** Image types the server returns from the served file's folder, by extension. */
+const LOCAL_IMAGE_TYPES: Readonly<Record<string, string>> = {
+  '.apng': 'image/apng',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+};
+
+/** Policy for image responses; stops scripts in an SVG opened on its own. */
+const IMAGE_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 // =============================================================================
 // Tab Configuration
@@ -318,8 +338,64 @@ async function handleRequest(
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ schema: form.schema }));
   } else {
+    // Images referenced by relative paths in doc blocks, e.g. ![Plan](images/plan.png)
+    const image = req.method === 'GET' ? await resolveLocalImage(dirname(filePath), url) : null;
+    if (image) {
+      const body = await readFileAsync(image.path);
+      res.setHeader('Content-Security-Policy', IMAGE_SECURITY_POLICY);
+      res.writeHead(200, {
+        'Content-Type': image.contentType,
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(body);
+      return;
+    }
     res.writeHead(404);
     res.end('Not Found');
+  }
+}
+
+/** Whether `target` is strictly inside directory `base`. */
+function isInsideDirectory(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * Resolve a request URL to an image file inside the served file's folder.
+ * Returns null for other file types, missing files, and paths (or symlinks)
+ * that lead outside the folder.
+ * @public Exported for testing.
+ */
+export async function resolveLocalImage(
+  baseDir: string,
+  url: string,
+): Promise<{ path: string; contentType: string } | null> {
+  const pathname = url.split(/[?#]/, 1)[0] ?? '';
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  const contentType = LOCAL_IMAGE_TYPES[extname(decoded).toLowerCase()];
+  if (!contentType || decoded.includes('\0')) {
+    return null;
+  }
+  const candidate = resolve(baseDir, `.${decoded}`);
+  if (!isInsideDirectory(resolve(baseDir), candidate)) {
+    return null;
+  }
+  try {
+    const [realBase, realFile] = await Promise.all([realpath(baseDir), realpath(candidate)]);
+    if (!isInsideDirectory(realBase, realFile)) {
+      return null;
+    }
+    const info = await stat(realFile);
+    return info.isFile() ? { path: realFile, contentType } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -593,11 +669,11 @@ async function handleSave(
  * @public Exported for testing.
  */
 export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
-  const { schema, responsesByFieldId } = form;
+  const { schema, responsesByFieldId, docs } = form;
   const formTitle = schema.title ?? form.metadata?.title ?? schema.id;
 
   const groupsHtml = schema.groups
-    .map((group) => renderGroup(group, responsesByFieldId))
+    .map((group) => renderGroup(group, responsesByFieldId, docs))
     .join('\n');
 
   // Build tab bar HTML if we have multiple tabs
@@ -738,6 +814,20 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     .markdown-content a { color: #0366d6; text-decoration: none; }
     .markdown-content a:hover { text-decoration: underline; }
     .markdown-content strong { font-weight: 600; }
+    /* Doc blocks (descriptions, instructions) and Markdown images */
+    .doc-block { color: #495057; margin: 0 0 0.75rem; }
+    .doc-block .markdown-content { padding: 0; }
+    .doc-block .markdown-content > :first-child { margin-top: 0; }
+    .doc-block .markdown-content > :last-child { margin-bottom: 0; }
+    .doc-instructions { color: #6c757d; font-size: 0.9rem; }
+    .md-image {
+      max-width: 100%;
+      height: auto;
+      vertical-align: middle;
+      border: 1px solid #e1e4e8;
+      border-radius: 6px;
+      background: white;
+    }
     /* URL link with hover copy */
     .url-link {
       color: #0366d6;
@@ -1031,6 +1121,7 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
   </div>
   <div id="tab-form" class="tab-content active">
     <form method="POST" action="/save" id="markform">
+      ${renderDocBlocksHtml(docs, schema.id)}
       ${groupsHtml}
       <div class="toolbar">
         <button type="submit" class="btn btn-primary">Save</button>
@@ -1351,7 +1442,11 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
 /**
  * Render a field group as HTML.
  */
-function renderGroup(group: FieldGroup, responses: ParsedForm['responsesByFieldId']): string {
+function renderGroup(
+  group: FieldGroup,
+  responses: ParsedForm['responsesByFieldId'],
+  docs: readonly DocumentationBlock[],
+): string {
   const groupTitle = group.title ?? group.id;
   const fieldsHtml = group.children
     .map((field) => {
@@ -1359,19 +1454,20 @@ function renderGroup(group: FieldGroup, responses: ParsedForm['responsesByFieldI
       const value = response?.state === 'answered' ? response.value : undefined;
       const isSkipped = response?.state === 'skipped';
       const skipReason = isSkipped ? response?.reason : undefined;
-      return renderFieldHtml(field, value, isSkipped, skipReason);
+      return renderFieldHtml(field, value, isSkipped, skipReason, docs);
     })
     .join('\n');
 
   return `
   <div class="group">
     <h2>${escapeHtml(groupTitle)}</h2>
+    ${renderDocBlocksHtml(docs, group.id)}
     ${fieldsHtml}
   </div>`;
 }
 
 /**
- * Render a field as HTML.
+ * Render a field as HTML, with its doc blocks (description, images) under the label.
  * @public Exported for testing.
  */
 export function renderFieldHtml(
@@ -1379,6 +1475,7 @@ export function renderFieldHtml(
   value: FieldValue | undefined,
   isSkipped?: boolean,
   skipReason?: string,
+  docs: readonly DocumentationBlock[] = [],
 ): string {
   const skipped = isSkipped === true;
   const requiredMark = field.required ? '<span class="required">*</span>' : '';
@@ -1455,6 +1552,7 @@ export function renderFieldHtml(
       <label class="field-label" for="field-${field.id}">
         ${escapeHtml(field.label)} ${requiredMark} ${typeLabel} ${skippedBadge}
       </label>
+      ${renderDocBlocksHtml(docs, field.id)}
       ${inputHtml}
       ${skipReasonHtml}
       ${skipButton}
