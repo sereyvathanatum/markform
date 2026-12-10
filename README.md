@@ -610,6 +610,13 @@ blocked until the page's required questions are answered, and **Save** stores th
 answers from every page. An image attached to a question with a `description` block
 appears under that question.
 
+Until you save, the **Edit** tab keeps a copy of your answers in the browser. If the
+editor stops or the page reloads before **Save** works, reopening the form restores
+those answers and offers to discard them. Each form has its own copy, and a
+successful **Save** clears it. If you start the editor for someone else, run it as
+its own service, for example with `systemd-run --user`, not from a shell that may
+close before they finish.
+
 The fork's CLI supports local editing, validation, and mock or interactive fills.
 Live AI and web research commands are disabled. The CLI skips project `.env` and
 `.env.local` files and needs no API key for form editing.

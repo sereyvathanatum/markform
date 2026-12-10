@@ -131,3 +131,9 @@ underlying task. If any ambiguity or risky assumption remains, ask follow-up
 questions and wait for clarification before proceeding.
 Keep this handoff manual. The authoring task needs no server, agent integration,
 account credentials, or automatic submission.
+
+If the user asks you to start the editor for them, run it as its own service, for
+example `systemd-run --user --unit=markform-<name> --working-directory="$PWD"
+"$(command -v markform)" questionnaire.form.md`. Do not start it from your shell
+with `&`, `nohup` or `setsid`: it stops when your session restarts, and the user's
+next **Save** fails. Stop it with `systemctl --user stop markform-<name>`.

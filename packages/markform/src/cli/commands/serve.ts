@@ -1038,6 +1038,21 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     .field-skipped {
       opacity: 0.6;
     }
+    /* Answers restored from this browser after a reload */
+    .draft-notice {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
+      margin: 0 0 1.5rem;
+      padding: 0.75rem 1rem;
+      background: #fff8e1;
+      border: 1px solid #f0d58a;
+      border-radius: 6px;
+      color: #5c4400;
+    }
+    .draft-notice[hidden] { display: none; }
+    .draft-notice p { margin: 0; flex: 1 1 16rem; }
     /* Pager for long forms */
     .pg-hidden { display: none !important; }
     .pager-status { color: #6c757d; font-size: 0.9rem; margin: 0 0 1rem; }
@@ -1075,6 +1090,7 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     .field-skipped select {
       background: #f8f9fa;
     }
+    .field:not(.field-skipped) .skipped-badge { display: none; }
     .skipped-badge {
       font-size: 0.75rem;
       padding: 0.15rem 0.4rem;
@@ -1161,7 +1177,11 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     <div class="loading">Loading...</div>
   </div>
   <div id="tab-form" class="tab-content active">
-    <form method="POST" action="/save" id="markform">
+    <form method="POST" action="/save" id="markform" data-form-id="${escapeHtml(schema.id)}">
+      <div class="draft-notice" id="draft-notice" hidden>
+        <p id="draft-notice-text"></p>
+        <button type="button" class="btn btn-secondary" id="draft-discard">Discard restored answers</button>
+      </div>
       ${pager.status}
       ${renderDocBlocksHtml(docs, schema.id)}
       ${groupsHtml}
@@ -1202,8 +1222,10 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
       if (tip) tip.classList.remove('visible');
     }
 
-    // Track fields marked for skip
-    const skippedFields = new Set();
+    // Track fields marked for skip, starting with those saved as skipped
+    const skippedFields = new Set(
+      Array.from(document.querySelectorAll('.btn-skip.btn-skip-active')).map(btn => btn.dataset.skipField)
+    );
 
     // Handle skip button clicks
     document.querySelectorAll('.btn-skip').forEach(btn => {
@@ -1249,9 +1271,109 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
 
     const editor = document.getElementById('markform');
     const saveButton = editor.querySelector('button[type="submit"]');
+
+    // Keep unsaved answers in this browser, so a reload, a closed tab or a
+    // stopped form server does not lose them. Save clears the copy.
+    const draft = (function initDraft() {
+      const key = 'markform-draft:' + editor.dataset.formId;
+      const controls = Array.from(editor.elements).filter(el => el.name);
+      const isToggle = (el) => el.type === 'checkbox' || el.type === 'radio';
+      const signature = controls.map(el => el.name + ':' + el.type).join('|');
+      const notice = document.getElementById('draft-notice');
+      let storage = null;
+      try {
+        storage = window.localStorage;
+        storage.getItem(key);
+      } catch {
+        storage = null;
+      }
+
+      function snapshot() {
+        return JSON.stringify({
+          values: controls.map(el => (isToggle(el) ? el.checked : el.value)),
+          skipped: Array.from(skippedFields).sort(),
+        });
+      }
+
+      function apply(state) {
+        controls.forEach((el, i) => {
+          const value = state.values[i];
+          if (isToggle(el)) el.checked = value === true;
+          else if (typeof value === 'string') el.value = value;
+        });
+        const skipped = new Set(state.skipped || []);
+        editor.querySelectorAll('.btn-skip[data-skip-field]').forEach(btn => {
+          const fieldId = btn.dataset.skipField;
+          if (skipped.has(fieldId) !== skippedFields.has(fieldId)) btn.click();
+        });
+      }
+
+      // What the server holds: the page as served, then whatever Save sent
+      let baseline = snapshot();
+
+      function sync() {
+        if (!storage) return;
+        const current = snapshot();
+        try {
+          if (current === baseline) storage.removeItem(key);
+          else storage.setItem(key, JSON.stringify({ v: 1, signature, changedAt: Date.now(), state: current }));
+        } catch {
+          // Storage full or blocked: the open tab still holds the answers
+        }
+      }
+
+      function restore() {
+        if (!storage) return;
+        let record = null;
+        let state = null;
+        try {
+          record = JSON.parse(storage.getItem(key) || 'null');
+          state = record && record.v === 1 && record.signature === signature ? JSON.parse(record.state) : null;
+        } catch {
+          state = null;
+        }
+        if (!state || !Array.isArray(state.values) || state.values.length !== controls.length) return;
+        if (record.state === baseline) return;
+        apply(state);
+        const when = new Date(record.changedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+        document.getElementById('draft-notice-text').textContent =
+          'Restored answers you had not saved yet (last changed ' + when + '). Click Save to keep them.';
+        notice.hidden = false;
+      }
+
+      // Restore before listening, so restoring does not count as a new change
+      restore();
+
+      document.getElementById('draft-discard').addEventListener('click', () => {
+        apply(JSON.parse(baseline));
+        notice.hidden = true;
+        editor.dispatchEvent(new Event('change')); // Refreshes the pager and the stored copy
+      });
+      editor.addEventListener('input', sync);
+      editor.addEventListener('change', sync);
+      editor.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-skip')) sync();
+      });
+
+      return {
+        snapshot,
+        markSaved(state) {
+          baseline = state;
+          notice.hidden = true;
+          sync();
+        },
+        keptMessage() {
+          return storage
+            ? 'Your answers are kept in this browser, even if you reload. Click Save again once the form server is back.'
+            : 'Keep this tab open, then click Save again once the form server is back.';
+        },
+      };
+    })();
+
     editor.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (saveButton.disabled) return;
+      const sentState = draft.snapshot();
       const formData = new FormData(editor);
       const params = new URLSearchParams();
 
@@ -1270,15 +1392,24 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: params.toString()
         });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          for (const key of Object.keys(tabCache)) delete tabCache[key];
-          showSaveToast((data.dryRun ? 'Would save to: ' : 'Answers saved to: ') + data.path);
-        } else {
-          showSaveToast('Save failed: ' + (data.error || res.statusText), true);
+        // A proxy in front of a stopped server answers with an HTML error page
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
         }
-      } catch (err) {
-        showSaveToast('Save failed: ' + err.message, true);
+        if (res.ok && data && data.success) {
+          for (const key of Object.keys(tabCache)) delete tabCache[key];
+          if (!data.dryRun) draft.markSaved(sentState);
+          showSaveToast((data.dryRun ? 'Would save to: ' : 'Answers saved to: ') + data.path);
+        } else if (data && data.error) {
+          showSaveToast('Save failed: ' + data.error, true);
+        } else {
+          showSaveToast('Not saved: the form server did not respond (HTTP ' + res.status + '). ' + draft.keptMessage(), true);
+        }
+      } catch {
+        showSaveToast('Not saved: the form server could not be reached. ' + draft.keptMessage(), true);
       } finally {
         saveButton.disabled = false;
       }
@@ -1766,12 +1897,13 @@ export function renderFieldHtml(
   }
 
   // Add skip button for optional, non-skipped fields
-  const skipButton =
-    !field.required && !skipped
-      ? `<div class="field-actions">
-        <button type="button" class="btn-skip" data-skip-field="${field.id}">Skip</button>
+  // A field saved as skipped keeps its button as Unskip, so the next Save sends
+  // the skip again instead of clearing it
+  const skipButton = !field.required
+    ? `<div class="field-actions">
+        <button type="button" class="btn-skip${skipped ? ' btn-skip-active' : ''}" data-skip-field="${field.id}">${skipped ? 'Unskip' : 'Skip'}</button>
       </div>`
-      : '';
+    : '';
 
   return `
     <div class="${fieldClass}"${dataAttrs}>
