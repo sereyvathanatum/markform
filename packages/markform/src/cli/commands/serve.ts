@@ -98,6 +98,9 @@ const LOCAL_IMAGE_TYPES: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
 };
 
+/** Questions per page in the Edit tab; longer forms get a pager. */
+export const FORM_PAGE_SIZE = 20;
+
 /** Policy for image responses; stops scripts in an SVG opened on its own. */
 const IMAGE_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
@@ -675,6 +678,8 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
   const groupsHtml = schema.groups
     .map((group) => renderGroup(group, responsesByFieldId, docs))
     .join('\n');
+  const fieldCount = schema.groups.reduce((count, group) => count + group.children.length, 0);
+  const pager = renderPagerHtml(fieldCount);
 
   // Build tab bar HTML if we have multiple tabs
   const showTabs = tabs && tabs.length > 1;
@@ -1033,6 +1038,38 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
     .field-skipped {
       opacity: 0.6;
     }
+    /* Pager for long forms */
+    .pg-hidden { display: none !important; }
+    .pager-status { color: #6c757d; font-size: 0.9rem; margin: 0 0 1rem; }
+    .pager-status:focus { outline: none; }
+    .pager-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 1.5rem 0 6rem;
+    }
+    .pager-status[hidden], .pager-nav[hidden], .pager-nav [hidden] { display: none; }
+    .pager-pages { display: flex; flex: 1; flex-wrap: wrap; justify-content: center; gap: 0.25rem; }
+    .pager-page {
+      min-width: 2.25rem;
+      padding: 0.35rem 0.5rem;
+      border: 1px solid #ced4da;
+      border-radius: 4px;
+      background: white;
+      color: #495057;
+      cursor: pointer;
+    }
+    .pager-page[aria-current="page"] { background: #0d6efd; border-color: #0d6efd; color: white; }
+    .pager-page:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pager-message { flex-basis: 100%; margin: 0; color: #dc3545; font-weight: 600; }
+    .pager-message:empty { display: none; }
+    .btn-secondary { background: #e9ecef; color: #212529; }
+    .btn-secondary:hover:not(:disabled) { background: #dee2e6; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .field-missing { border-left: 3px solid #dc3545; padding-left: 0.75rem; }
+    .group-continued > h2::after { content: ' (continued)'; font-weight: normal; }
+    .group-continued > .doc-block { display: none; }
     .field-skipped input,
     .field-skipped textarea,
     .field-skipped select {
@@ -1094,6 +1131,10 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
       .tab-content.active {
         display: block !important;
       }
+      .pg-hidden { display: block !important; }
+      .pager-status, .pager-nav { display: none !important; }
+      .group-continued > h2::after { content: none; }
+      .group-continued > .doc-block { display: block; }
       .group {
         box-shadow: none;
         border: 1px solid #dee2e6;
@@ -1121,8 +1162,10 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
   </div>
   <div id="tab-form" class="tab-content active">
     <form method="POST" action="/save" id="markform">
+      ${pager.status}
       ${renderDocBlocksHtml(docs, schema.id)}
       ${groupsHtml}
+      ${pager.nav}
       <div class="toolbar">
         <button type="submit" class="btn btn-primary">Save</button>
       </div>
@@ -1240,6 +1283,154 @@ export function renderFormHtml(form: ParsedForm, tabs?: Tab[] | null): string {
         saveButton.disabled = false;
       }
     });
+
+    // Pager: show FORM_PAGE_SIZE questions at a time on long forms
+    (function initPager() {
+      const nav = document.getElementById('pager-nav');
+      if (!nav) return;
+      const status = document.getElementById('pager-status');
+      const message = document.getElementById('pager-message');
+      const prevButton = document.getElementById('pager-prev');
+      const nextButton = document.getElementById('pager-next');
+      const pageButtons = Array.from(nav.querySelectorAll('.pager-page'));
+      const pageSize = Number(nav.dataset.pageSize);
+      const fields = Array.from(editor.querySelectorAll('.field[data-field-id]'));
+      const groups = Array.from(editor.querySelectorAll('.group'));
+      const formDocs = Array.from(editor.children).filter(el => el.classList.contains('doc-block'));
+      const pageCount = pageButtons.length;
+      fields.forEach((field, i) => { field.dataset.page = String(Math.floor(i / pageSize)); });
+      const pageOf = (field) => Number(field.dataset.page);
+      const controlsOf = (field) =>
+        Array.from(field.querySelectorAll('input, select, textarea')).filter(c => !c.disabled);
+      let current = 0;
+
+      // Whether a field blocks Next: invalid input, or a required field left
+      // unanswered under the same rules as the engine's validator.
+      function isMissing(field) {
+        if (field.classList.contains('field-skipped')) return false;
+        const controls = controlsOf(field);
+        if (controls.some(c => !c.checkValidity())) return true;
+        if (field.dataset.required !== 'true') return false;
+        const kind = field.dataset.kind;
+        if (kind === 'table') return false; // Tables are read-only in the editor
+        if (kind === 'multi_select') return !controls.some(c => c.checked);
+        if (kind === 'checkboxes') {
+          const mode = field.dataset.checkboxMode;
+          if (mode === 'simple') return controls.some(c => !c.checked);
+          const states = controls.map(c => c.value);
+          if (mode === 'explicit') return states.includes('unfilled');
+          return states.some(s => s === 'active' || s === 'incomplete') ||
+            !states.some(s => s === 'done' || s === 'na');
+        }
+        return controls.some(c => c.value.trim() === '');
+      }
+
+      // Pages up to the first one with a missing answer can be opened.
+      function lastOpenPage() {
+        const missing = fields.find(isMissing);
+        return missing ? pageOf(missing) : pageCount - 1;
+      }
+
+      function updatePageButtons() {
+        const lastOpen = lastOpenPage();
+        pageButtons.forEach((btn, page) => {
+          btn.disabled = page > lastOpen;
+          if (page === current) btn.setAttribute('aria-current', 'page');
+          else btn.removeAttribute('aria-current');
+        });
+      }
+
+      function showPage(page, options) {
+        current = Math.max(0, Math.min(page, pageCount - 1));
+        fields.forEach(field => {
+          field.classList.toggle('pg-hidden', pageOf(field) !== current);
+          field.classList.remove('field-missing');
+        });
+        groups.forEach(group => {
+          const pages = Array.from(group.querySelectorAll('.field[data-page]')).map(pageOf);
+          const visible = pages.length > 0 ? pages.includes(current) : current === 0;
+          group.classList.toggle('pg-hidden', !visible);
+          group.classList.toggle('group-continued', visible && Math.min(...pages) < current);
+        });
+        formDocs.forEach(doc => doc.classList.toggle('pg-hidden', current !== 0));
+        const first = current * pageSize + 1;
+        const last = Math.min(fields.length, first + pageSize - 1);
+        status.textContent = 'Page ' + (current + 1) + ' of ' + pageCount +
+          ' · Questions ' + first + '–' + last + ' of ' + fields.length;
+        message.textContent = '';
+        prevButton.disabled = current === 0;
+        nextButton.hidden = current === pageCount - 1;
+        updatePageButtons();
+        if (options && options.userAction) {
+          history.replaceState(null, '', '#page-' + (current + 1));
+          status.scrollIntoView({ block: 'start' });
+          status.focus({ preventScroll: true });
+        }
+      }
+
+      nextButton.addEventListener('click', () => {
+        const missing = fields.filter(field => pageOf(field) === current && isMissing(field));
+        if (missing.length === 0) {
+          showPage(current + 1, { userAction: true });
+          return;
+        }
+        missing.forEach(field => field.classList.add('field-missing'));
+        message.textContent = missing.length === 1
+          ? 'Answer the highlighted question to continue.'
+          : 'Answer the ' + missing.length + ' highlighted questions to continue.';
+        const control = controlsOf(missing[0])[0];
+        missing[0].scrollIntoView({ block: 'center' });
+        if (control) {
+          control.focus({ preventScroll: true });
+          if (!control.checkValidity()) control.reportValidity();
+        }
+      });
+      prevButton.addEventListener('click', () => showPage(current - 1, { userAction: true }));
+      pageButtons.forEach((btn, page) => {
+        btn.addEventListener('click', () => showPage(page, { userAction: true }));
+      });
+
+      // Clear highlights as questions get answered
+      function refresh() {
+        let remaining = 0;
+        editor.querySelectorAll('.field-missing').forEach(field => {
+          if (isMissing(field)) remaining++;
+          else field.classList.remove('field-missing');
+        });
+        if (remaining === 0) message.textContent = '';
+        updatePageButtons();
+      }
+      editor.addEventListener('input', refresh);
+      editor.addEventListener('change', refresh);
+      editor.addEventListener('click', (e) => {
+        if (e.target.closest('.btn-skip')) refresh();
+      });
+
+      // Enter in a text box would submit the whole form; keep it on this page
+      editor.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
+      });
+
+      // The browser can only point at an invalid answer it can see, so open
+      // the page with the first invalid answer before Save validates the form
+      saveButton.addEventListener('click', () => {
+        const invalid = fields.find(field => controlsOf(field).some(c => !c.checkValidity()));
+        if (invalid && pageOf(invalid) !== current) showPage(pageOf(invalid), { userAction: true });
+      });
+
+      function pageFromHash() {
+        const match = /^#page-([0-9]+)$/.exec(location.hash);
+        return match ? Number(match[1]) - 1 : null;
+      }
+      window.addEventListener('hashchange', () => {
+        const page = pageFromHash();
+        if (page !== null) showPage(Math.min(page, lastOpenPage()));
+      });
+
+      status.hidden = false;
+      nav.hidden = false;
+      showPage(Math.min(pageFromHash() ?? 0, lastOpenPage()));
+    })();
 
     // Tab switching logic
     const tabButtons = document.querySelectorAll('.tab-btn');
@@ -1467,6 +1658,35 @@ function renderGroup(
 }
 
 /**
+ * Render the pager for forms with more than FORM_PAGE_SIZE questions.
+ *
+ * Both parts start hidden; the page script reveals them and hides the questions
+ * on other pages, so without JavaScript the whole form stays visible.
+ * @public Exported for testing.
+ */
+export function renderPagerHtml(fieldCount: number): { status: string; nav: string } {
+  const pageCount = Math.ceil(fieldCount / FORM_PAGE_SIZE);
+  if (pageCount <= 1) {
+    return { status: '', nav: '' };
+  }
+  const pageButtons = Array.from(
+    { length: pageCount },
+    (_, page) =>
+      `<button type="button" class="pager-page" data-page="${page}" aria-label="Page ${page + 1}">${page + 1}</button>`,
+  ).join('');
+  return {
+    status:
+      '<p class="pager-status" id="pager-status" tabindex="-1" aria-live="polite" hidden></p>',
+    nav: `<nav class="pager-nav" id="pager-nav" aria-label="Question pages" data-page-size="${FORM_PAGE_SIZE}" hidden>
+        <p class="pager-message" id="pager-message" role="alert"></p>
+        <button type="button" class="btn btn-secondary" id="pager-prev">Previous</button>
+        <div class="pager-pages">${pageButtons}</div>
+        <button type="button" class="btn btn-primary" id="pager-next">Next</button>
+      </nav>`,
+  };
+}
+
+/**
  * Render a field as HTML, with its doc blocks (description, images) under the label.
  * @public Exported for testing.
  */
@@ -1486,6 +1706,12 @@ export function renderFieldHtml(
       ? `<div class="skip-reason">(skipped: ${escapeHtml(skipReason)})</div>`
       : '';
   const fieldClass = skipped ? 'field field-skipped' : 'field';
+  // The pager script reads these to apply the engine's required-field rules.
+  const checkboxMode = field.kind === 'checkboxes' ? (field.checkboxMode ?? 'multi') : null;
+  const dataAttrs =
+    ` data-field-id="${escapeHtml(field.id)}" data-kind="${field.kind}"` +
+    (field.required ? ' data-required="true"' : '') +
+    (checkboxMode ? ` data-checkbox-mode="${checkboxMode}"` : '');
   const disabledAttr = skipped ? ' disabled' : '';
 
   let inputHtml: string;
@@ -1548,7 +1774,7 @@ export function renderFieldHtml(
       : '';
 
   return `
-    <div class="${fieldClass}">
+    <div class="${fieldClass}"${dataAttrs}>
       <label class="field-label" for="field-${field.id}">
         ${escapeHtml(field.label)} ${requiredMark} ${typeLabel} ${skippedBadge}
       </label>

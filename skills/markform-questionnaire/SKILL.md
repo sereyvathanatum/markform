@@ -29,6 +29,9 @@ or opening form tag.
   Use `string_list` for genuinely separate lines or items.
 - Mark a question `required=true` when its answer is needed to proceed. Add a
   separate optional text field when the user may need to explain a choice.
+- A form with more than 20 questions appears 20 to a page in the **Edit** tab,
+  and **Next** stays blocked until the page's required questions are answered.
+  Keep `required=true` for answers you cannot proceed without.
 
 Use ordinary Markdown headings inside the form for the title, titled groups,
 and questions. Place each question heading immediately before its field tag

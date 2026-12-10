@@ -605,6 +605,11 @@ kernel filter that prevents new network connections from the editor process.
 Setup and dependency downloads take place separately. Your browser is a separate
 process with its own network settings.
 
+The **Edit** tab shows forms longer than 20 questions 20 to a page. **Next** stays
+blocked until the page's required questions are answered, and **Save** stores the
+answers from every page. An image attached to a question with a `description` block
+appears under that question.
+
 The fork's CLI supports local editing, validation, and mock or interactive fills.
 Live AI and web research commands are disabled. The CLI skips project `.env` and
 `.env.local` files and needs no API key for form editing.
